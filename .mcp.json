@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "overleaf-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "overleaf-mcp@1.1.0"
+      ],
+      "env": {
+        "OVERLEAF_EMAIL": "${OVERLEAF_EMAIL}",
+        "OVERLEAF_PASSWORD": "${OVERLEAF_PASSWORD}"
+      }
+    }
+  }
+}

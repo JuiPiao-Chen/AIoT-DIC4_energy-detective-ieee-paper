@@ -1,0 +1,43 @@
+schema: spec-driven
+
+context: |
+  OpenSpec 文件（proposal／design／specs／tasks）一律以繁體中文撰寫；技術名詞、LaTeX 指令、檔名保留英文。
+  論文本體（paper/）以英文撰寫，使用 IEEEtran conference 模板（雙欄、IEEE 參考文獻格式）。
+  本作業為「物聯網數據分析與應用」DIC4：把 DIC3 以 OpenSpec 重構的期末專題提案
+  Energy Detective（第25組）改寫成 IEEE 會議論文初稿，放上 Overleaf，並以 MCP 串接寫作流程。
+  專題仍在 Proposal 階段：論文不得填入或暗示任何實測結果、準確率、節電量或設備故障判定，
+  實驗章節只能描述實驗設計，結果一律寫 "to be measured"。
+  內容來源：DIC-3/energy-detective-dic3-refactor（A–F、Introduction、Related Work、OpenSpec specs）
+  與組內 repo https://github.com/benson103081/energy-detective-agent（DESIGN.md、research/）。
+  Overleaf 為免費版：沒有 Git／GitHub 同步，交付以 zip 上傳或 overleaf-mcp 瀏覽器自動化同步。
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

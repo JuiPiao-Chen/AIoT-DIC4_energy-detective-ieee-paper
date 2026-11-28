@@ -1,0 +1,301 @@
+% Energy Detective -- IEEE conference draft (DIC4)
+% Source of content: DIC3 OpenSpec refactor (A-F, Introduction, Related Work, capability specs)
+% Proposal stage: no experimental results are reported. All result cells are "TBM".
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\tbm}{\textit{TBM}}
+\newcommand{\ckm}{\checkmark}
+\newcommand{\prt}{$\triangle$}
+\newcommand{\nom}{$\times$}
+\newcommand{\circled}[1]{\textcircled{\scriptsize #1}}
+
+\begin{document}
+
+\title{Energy Detective: An Evidence-Grounded, Tool-Constrained LLM Agent for Investigating Building Electricity Anomalies}
+
+% TODO(authors): replace placeholders with the real names of Group 25 members.
+\author{
+\IEEEauthorblockN{Author One, Author Two, Author Three}
+\IEEEauthorblockA{\textit{Department / Program Name} \\
+\textit{University Name}\\
+City, Taiwan \\
+author@example.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+Buildings accounted for nearly 45\% of the growth in global electricity demand in 2025, making operational analysis of building meters increasingly important. However, an anomaly score alone cannot tell a facility manager whether a deviation stems from weather, operations, or data problems; whole-building meters carry no root-cause ground truth; and large language model (LLM) assistants for building data can issue wrong queries or invent numbers. We propose Energy Detective, an investigation agent that turns a natural-language question about a building and period into a traceable report containing quantified deviations, data-quality evidence, applicable domain rules, and next inspection steps. The design follows the principle that the LLM coordinates, deterministic tools compute, and explicit rules constrain: the LLM may only plan over six whitelisted tools within a ten-call budget, while Python modules replay Building Data Genome 2 (BDG2) data, check quality before analysis, fit global and hour-of-week median baselines, calibrate thresholds, and merge events. Every number in the report is linked to an evidence identifier and verified, falling back to a fixed template on failure. We define a falsifiable evaluation protocol with three research questions, synthetic anomaly injection, ten fixed agent cases repeated three times, and a three-way comparison against a fixed report and a fixed pipeline with an LLM. This paper reports the design and protocol only; no experimental results are claimed.
+\end{abstract}
+
+\begin{IEEEkeywords}
+LLM agents, building energy analytics, anomaly investigation, tool use, evidence verification, data quality, IoT time series
+\end{IEEEkeywords}
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+
+The International Energy Agency (IEA) estimates that global electricity demand grew by about 3\% in 2025 and that buildings contributed nearly 45\% of that \emph{increment}~\cite{iea2026review}; buildings are further projected to account for 49\% of new demand between 2025 and 2030~\cite{iea2026electricity}. These aggregates motivate better operational analytics, but they do not show that any individual building is wasteful. In practice, energy management and information systems convert meter streams into operational information; the LBNL Smart Energy Analytics Campaign, covering 104 organizations and about 6{,}500 buildings, documents the practical value of coupling analytics with operational follow-up~\cite{kramer2020lbnl}. Public datasets such as BDG2, with 3{,}053 meters from 1{,}636 non-residential buildings across 19 sites at hourly resolution over 2016--2017~\cite{miller2020bdg2}, allow methods to be reproduced on common data.
+
+\textbf{However}, a manager who sees ``weekend consumption is high'' still has to decide whether the comparison period is appropriate, whether the weather differed, whether data are missing, and whether to inspect schedules or meters. Moving from a chart or an anomaly score to an actionable investigation requires domain judgement. Statistical baselines are reproducible but cannot separate weather, operations, and data issues~\cite{doe2024mv}; cleaned benchmark versions may delete the very outliers and zero runs one wishes to examine~\cite{miller2020bdg2,budslab2020repo}; recent LLM-based detectors rely on labels or ground truth that whole-building meters lack~\cite{gu2025argos,yang2025refining}; and LLM agents for building automation data still produce query and code errors~\cite{mulayim2025bas}. Finally, an anomalous deviation is not a verified saving: savings require before-and-after measurement against an adjusted baseline~\cite{doe2024mv}.
+
+\textbf{Research question.} \emph{Given only a whole-building meter, weather, and limited metadata, can a combination of analysis tools, explicit rules, and an LLM produce investigation recommendations that are numerically correct, fully evidenced, and free of over-claimed root causes, better than a fixed report or a fixed pipeline with an LLM?} We treat this as a hypothesis to be tested, not an assumed advantage of agents.
+
+We propose \emph{Energy Detective}, whose design spirit is \emph{the LLM coordinates, tools compute, and rules constrain}. Its novelty lies in a traceable investigation workflow rather than a new detection algorithm. The intended contributions, none of which has yet been demonstrated, are:
+\begin{itemize}
+  \item \textbf{C1:} a prototype design that replays BDG2 history to test the feasibility of tool use and investigation flow, with a quality-first gate and a tool whitelist under a fixed call budget;
+  \item \textbf{C2:} an evidence format that preserves quality flags, provenance, and assumptions, together with a verifier that checks building, period, unit, and value of every reported number;
+  \item \textbf{C3:} a fair three-way evaluation protocol (fixed report, fixed pipeline with LLM, constrained agent) that separates the effect of agent planning from that of text generation.
+\end{itemize}
+
+Section~\ref{sec:related} reviews related work; Section~\ref{sec:principles} derives design principles; Section~\ref{sec:system} presents the system; Section~\ref{sec:eval} details the evaluation design; Section~\ref{sec:discussion} discusses limitations; Section~\ref{sec:conclusion} concludes.
+
+%=====================================================================
+\section{Related Work}\label{sec:related}
+%=====================================================================
+
+\subsection{Reasoning-and-Acting LLM Agents}
+ReAct interleaves reasoning traces, tool actions, and observations so that the next action depends on what a tool actually returned~\cite{yao2023react}. Its failure analysis also reports repetitive actions and unhelpful retrievals, which motivates bounding an agent's action space and budget rather than granting open-ended autonomy.
+
+\subsection{LLMs for Time-Series Anomaly Detection}
+Argos asks an LLM to generate executable Python detection rules, which are repaired, reviewed, and fused with existing detectors~\cite{gu2025argos}; rules act as an inspectable intermediate, but training requires labels and the evaluation is not on building data. Yang \emph{et al.} use a $k$-NN detector to propose candidates and a multimodal LLM to re-examine them, reducing false alarms at the cost of a recall trade-off~\cite{yang2025refining}. Time-RA reframes the task as anomaly reasoning that outputs a category and a textual explanation~\cite{yang2025timera}; however, an AI-assisted explanation is not causal evidence.
+
+\subsection{LLM Agents for Building Data}
+Mulayim \emph{et al.} let GPT-4o query building automation system (BAS) time series through a Brick semantic model and generate SPARQL and Python analyses~\cite{mulayim2025bas}. This establishes precedent for building analysis agents, but the study also reports query errors and incomplete answers, and it depends on a pre-built semantic model that a single whole-building meter does not provide.
+
+\subsection{Domain Practice}
+M\&V guidance requires baselines adjusted for weather and other conditions and notes that whole-facility measurement cannot isolate individual measures~\cite{doe2024mv}. The BDG2 maintainers distinguish raw and cleaned meter versions and document their cleaning rules~\cite{budslab2020repo}. For forecasting, Park \emph{et al.} compare zero-shot and fine-tuned time-series foundation models on real buildings, showing that local data and context length affect quality~\cite{park2025chronos}.
+
+\subsection{Research Gap}
+Table~\ref{tab:related} summarizes the comparison. The trend moves from pure detection toward detection plus explanation plus tool-using agents, yet existing work assumes labels, ground truth, or semantic models. The gap is: \emph{with only a whole-building meter and weather, and without equipment data or fault labels, how can a reproducible numerical anomaly be turned into an evidenced, traceable investigation recommendation that does not exceed what the data can support?}
+
+\begin{table}[t]
+\centering
+\caption{Comparison of Related Approaches (\ckm: supported, \prt: partial, \nom: not addressed). The Last Row States Design Goals, Not Verified Results.}
+\label{tab:related}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Approach & \shortstack{Repro.\\numbers} & \shortstack{Data\\quality} & \shortstack{Domain\\rules} & \shortstack{Trace.\\evidence} & \shortstack{No fault\\labels} \\
+\midrule
+Statistical baseline~\cite{doe2024mv} & \ckm & \prt & \nom & \prt & \ckm \\
+Argos~\cite{gu2025argos} & \ckm & \nom & \prt & \prt & \nom \\
+LLM re-check~\cite{yang2025refining} & \prt & \nom & \prt & \nom & \nom \\
+Time-RA~\cite{yang2025timera} & \nom & \nom & \prt & \prt & \nom \\
+BAS LLM agent~\cite{mulayim2025bas} & \prt & \nom & \prt & \nom & \ckm \\
+\midrule
+\textbf{Energy Detective} & \ckm & \ckm & \ckm & \ckm & \ckm \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Design Principles}\label{sec:principles}
+%=====================================================================
+
+A deep-research phase distilled five core principles and three professional trade-offs that drive the design.
+
+\subsection{Five Core Principles}
+\begin{enumerate}
+  \item \emph{``Normal'' must be conditional.} A global average hides weekly cycles; we therefore use an hour-of-week baseline and expose weather as context.
+  \item \emph{Data problems come before operational anomalies.} Quality checks are a mandatory gate; missing values are never filled with zeros.
+  \item \emph{An explainable statistical deviation is not an equipment root cause.} The system outputs hypotheses to check, never diagnoses.
+  \item \emph{Analytics create value only through managers' actions.} Points are merged into events and paired with next inspection steps.
+  \item \emph{Public benchmarks aid reproducibility but not transferability.} We use per-building chronological splits and list cross-building validity as a limitation.
+\end{enumerate}
+
+\subsection{Three Trade-offs}
+\textbf{Aggressive cleaning vs.\ keeping suspicious raw values.} The consensus is to keep versions, flags, and reasons; we use raw data with quality triage.
+\textbf{General pretrained models vs.\ target-building adaptation.} Comparisons must share data and scope and report cost; we use per-building medians without fine-tuning~\cite{park2025chronos}.
+\textbf{Ranking by deviation vs.\ completing M\&V first.} Deviation, potential opportunity, and verified savings must be kept separate; we report only deviation relative to a baseline~\cite{doe2024mv}.
+
+%=====================================================================
+\section{Proposed System}\label{sec:system}
+%=====================================================================
+
+\subsection{Architecture}
+Fig.~\ref{fig:arch} shows the eight modules. \circled{1}~Request parsing extracts building ID, period, and goal, and asks the user for missing fields instead of guessing. \circled{2}~Constrained planning lets the LLM emit a structured plan over fixed tools; the controller validates schema, dependencies, data range, and budget, then executes. \circled{3}~CSV replay loads BDG2 raw electricity, weather, and metadata~\cite{budslab2020repo} and exposes only data before a replay cut-off, emulating IoT ingestion. \circled{4}~Quality checking examines units, time semantics, gaps, duplicates, conflicts, negatives, and sampling intervals. \circled{5}~Baseline and anomaly analysis fits baselines, calibrates thresholds, and merges events. \circled{6}~Domain rules compare events with history, optional schedules, and concurrent weather to produce conditional hypotheses. \circled{7}~Evidence integration and reporting verifies every citation and number. \circled{8}~Offline evaluation consumes execution logs and reports.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=teal!70!black, rounded corners=1pt, minimum width=1.72cm, minimum height=0.9cm, align=center, fill=white},
+  hl/.style={box, fill=teal!12},
+  arr/.style={-{Stealth[length=1.6mm]}, thick, teal!60!black},
+  dsh/.style={-{Stealth[length=1.4mm]}, densely dashed, gray}
+]
+\node[box] (m1) {\circled{1} Request\\parsing \& scope};
+\node[box, right=0.18cm of m1] (m2) {\circled{2} Constrained\\planning};
+\node[hl,  right=0.18cm of m2] (m3) {\circled{3} CSV load \&\\history replay};
+\node[box, right=0.18cm of m3] (m4) {\circled{4} Data\\quality check};
+\node[box, below=0.95cm of m4] (m5) {\circled{5} Baseline \&\\anomaly analysis};
+\node[hl,  left=0.18cm of m5] (m6) {\circled{6} Domain rules\\\& hypotheses};
+\node[box, left=0.18cm of m6] (m7) {\circled{7} Evidence \&\\report};
+\node[box, left=0.18cm of m7] (m8) {\circled{8} Offline\\evaluation};
+\draw[arr] (m1) -- (m2); \draw[arr] (m2) -- (m3); \draw[arr] (m3) -- (m4);
+\draw[arr] (m4) -- (m5); \draw[arr] (m5) -- (m6); \draw[arr] (m6) -- (m7); \draw[arr] (m7) -- (m8);
+\draw[dsh] ([xshift=-4mm]m4.south) -- ++(0,-0.35) -| node[below, pos=0.25, text=gray]{quality \& numeric evidence} ([xshift=2mm]m7.north);
+
+\node[above=0.12cm of m1.north west, anchor=south west, text=gray] {Input: building ID + period (natural language); Data: BDG2 meter + weather + metadata};
+\node[below=0.12cm of m8.south west, anchor=north west, text=gray] {Output: traceable report with evidence IDs, or NEED\_INPUT / INSUFFICIENT\_DATA};
+\end{tikzpicture}}
+\caption{Eight-module architecture of Energy Detective. Shaded modules are the data-replay and domain-rule layers; the dashed arrow carries quality and numeric evidence to the verifier; module~2 also logs every tool call for module~8.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Whitelisted Tools}
+The LLM can only invoke the six tools in Table~\ref{tab:tools}. Each tool returns \texttt{status}, \texttt{error\_code}, \texttt{retryable}, \texttt{evidence\_ids}, \texttt{warnings}, and a \texttt{data\_reference}. Raw tables never enter the LLM context; only bounded event summaries and quality statistics do. User text and data descriptions are treated as data and cannot override the whitelist, configuration, or budget. The model may choose the query range, the direction of interest, and candidate rules, but cannot change the time split or statistical thresholds.
+
+\begin{table}[t]
+\centering
+\caption{Whitelisted Tools and Their Domain Roles}
+\label{tab:tools}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.75cm}>{\raggedright\arraybackslash}p{5.45cm}@{}}
+\toprule
+Tool & Output and purpose \\
+\midrule
+\texttt{inspect\_dataset} & Available buildings, periods, meter types, units, time zone, version \\
+\texttt{load\_window} & Meter and site weather tables with source row/column locators, cut at replay time \\
+\texttt{check\_quality} & Quality summary, validity mask, sufficiency decision \\
+\texttt{analyze\_energy} & Baselines, residuals, events, MAE, numeric evidence \\
+\texttt{apply\_domain\_\allowbreak rules} & Conditional rules and hypotheses; rules lacking prerequisites are disabled \\
+\texttt{build\_report} & Cited report and limitations; unsupported diagnoses are rejected \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Baselines, Thresholds, and Events}
+A fixed 12-week window is split chronologically into 8 weeks of training, 2 of calibration, and 2 of testing, each requiring at least 90\% valid hours (computed on the complete time grid), with at least four points per hour-of-week cell in training. Let $y_t$ be hourly energy (kWh) and $\mathcal{T}$ the training set. The global median baseline is $b^{(0)}_t = \operatorname{median}_{s\in\mathcal{T}} y_s$, and the hour-of-week baseline is
+\begin{equation}
+b^{(1)}_t = \operatorname{median}\{\, y_s : s\in\mathcal{T},\ h(s)=h(t)\,\},
+\end{equation}
+where $h(\cdot)\in\{0,\dots,167\}$ indexes the hour of the week. For each method, the residual is $r_t = y_t - b_t$ and the threshold is the linear-interpolated 0.99 quantile of $|r_t|$ over the calibration set $\mathcal{C}$:
+\begin{equation}
+\tau = Q_{0.99}\big(\{|r_t| : t\in\mathcal{C}\}\big).
+\end{equation}
+A test point is flagged when $|r_t| > \tau$. Consecutive flagged points with the same sign form an event; a missing point, an unflagged point, or a sign change breaks it. If $\tau=0$, a verified meter resolution must be used; otherwise calibration stops. The mean absolute error over valid test points $\mathcal{V}$ is $\mathrm{MAE}=\frac{1}{|\mathcal{V}|}\sum_{t\in\mathcal{V}}|r_t|$. $b^{(1)}$ is the primary method in reports and $b^{(0)}$ serves as a comparator.
+
+\emph{Illustrative example (hypothetical, not BDG2 data).} Four consecutive hours each observe 180~kWh against $b^{(1)}=120$~kWh with $\tau=30$~kWh. Each residual of 60~kWh exceeds $\tau$, so the hours merge into one four-hour event with 240~kWh total deviation. A compliant report states the deviation, the missing schedule and equipment evidence, and suggests checking the corresponding records; it must not say ``the HVAC failed and 240~kWh was saved.'' If the third hour were missing, the event would split in two.
+
+\subsection{Domain Rules}
+Rules are versioned and record their prerequisites, supporting and missing evidence, and recommended checks. The initial set comprises \texttt{historical\_deviation}, \texttt{weather\_context} (training-period 90th/10th temperature percentiles), \texttt{schedule\_check} (enabled only with a user-provided schedule and reliable local time), and \texttt{zero\_run\_check} (at least six consecutive valid zero hours, prompting communication, shutdown, or supply checks). Each recommendation follows the template \emph{observed fact $\rightarrow$ baseline $\rightarrow$ possible explanation $\rightarrow$ missing evidence $\rightarrow$ next check}.
+
+\subsection{Constrained Investigation Algorithm}
+Algorithm~\ref{alg:ed} summarizes the control flow. A shared budget of ten tool calls is initialized before the first call; the plan may be repaired once, and a transient I/O failure may be retried once with identical parameters. After analysis, the agent makes one observation-dependent decision: apply eligible rules or report directly with a recorded reason. Early exits still persist available evidence and logs.
+
+\begin{algorithm}[t]
+\caption{Constrained Anomaly Investigation}
+\label{alg:ed}
+\begin{algorithmic}[1]
+\REQUIRE question $q$, fixed config $\kappa$, replay cut-off $u$
+\ENSURE report with evidence and log, or NEED\_INPUT / INSUFFICIENT\_DATA / FAILURE
+\STATE init guard: budget $=10$, retry $=$ false, whitelist $W$
+\STATE $M \leftarrow$ \texttt{inspect\_dataset}$(\kappa)$
+\STATE $R \leftarrow$ \textsc{ParseValidate}$(q, M)$
+\IF{$R$ incomplete} \RETURN NEED\_INPUT$(R.\mathit{missing})$ \ENDIF
+\STATE $P \leftarrow$ \textsc{LLMPlan}$(R, M, \kappa, W)$; repair once if invalid
+\STATE $D \leftarrow$ \texttt{load\_window}$(P, u)$; retry once on transient error
+\STATE $(Q, V) \leftarrow$ \texttt{check\_quality}$(D)$
+\IF{unit/time unresolved \OR $V$ insufficient} \RETURN quality report \ENDIF
+\STATE split $V$ into train / calibration / test (assert order, test $\le u$)
+\FOR{$b \in \{b^{(0)}, b^{(1)}\}$}
+  \STATE fit $b$ on train; $\tau \leftarrow Q_{0.99}(|r|)$ on calibration
+  \STATE flag test points with $|r|>\tau$; merge same-sign runs into events
+  \STATE register numeric evidence with source locators
+\ENDFOR
+\STATE $E \leftarrow$ rules eligible given weather, schedule, time zone
+\STATE $a \leftarrow$ \textsc{LLMNextStep}$(Q, \text{events}, E)$
+\IF{$a$ = \texttt{apply\_domain\_rules} \AND $a.\mathit{rules}\subseteq E$}
+  \STATE run selected rules and register evidence
+\ELSE
+  \STATE record skipped rules and reason
+\ENDIF
+\STATE $\mathit{rep} \leftarrow$ \texttt{build\_report}$(q, \text{frozen evidence})$
+\IF{any number, unit, building, or period mismatches evidence}
+  \STATE $\mathit{rep} \leftarrow$ \textsc{FixedTemplate}(evidence)
+\ENDIF
+\STATE save report, evidence, config hash, tool log; \RETURN $\mathit{rep}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Evidence Verification}
+Every tool output is frozen as read-only evidence holding the tool, parameters, data version, building and meter, period, method, value, unit, source locator, and quality warnings. Each factual claim in a report references an \texttt{evidence\_id} and field; the verifier compares building, period, unit, and unrounded value rather than only checking that the ID exists. Rounding is applied only at display time with a pre-specified precision.
+
+%=====================================================================
+\section{Evaluation Design}\label{sec:eval}
+%=====================================================================
+
+\subsection{Research Questions}
+\textbf{RQ1:} Does the hour-of-week baseline $b^{(1)}$ achieve a lower held-out MAE than the global median $b^{(0)}$ on identical valid test points?
+\textbf{RQ2:} Does a constrained agent that selects rules reduce unnecessary rule evaluations while preserving task completeness and evidence correctness, compared with a fixed pipeline?
+\textbf{RQ3:} When wrong IDs, values, units, or building names are injected, does the verifier reject the output or fall back to the template?
+All three hypotheses may fail. If a fixed pipeline performs equally at lower cost, we will recommend it; metrics will not be changed post hoc to favor the agent.
+
+\subsection{Data Selection}
+We use BDG2 raw electricity, metadata, and weather~\cite{miller2020bdg2,budslab2020repo}, pinning the upstream commit and SHA-256 hashes and respecting the repository's CC BY-SA 4.0 license. Office and education buildings with a matched site are sorted by ID; the first building, and then the first contiguous 12-week window, that satisfy the quality criteria are selected without looking at test alerts, MAE, or injection results. This availability-driven selection is not representative sampling and is reported as an external-validity limitation.
+
+\subsection{Synthetic Injection}
+On a copy of the test period, with seed 42 and no retraining, we plan to inject ten each of 1-hour spikes, 4-hour increases, and 6-hour zero runs in non-overlapping valid intervals; the first two use 50\% or 100\% of the training median (five each). We report event hit rate, newly detected events, and detection delay. Synthetic events cannot substitute for real faults, so no real-world precision or recall is claimed.
+
+\subsection{Agent Cases and Comparison}
+Ten fixed cases cover normal queries (C01--C03), missing building or period (C04--C05), insufficient data (C06), missing weather (C07), a transient I/O error (C08), an unknown tool or out-of-range period (C09), and a request for an exact faulty unit and saved energy (C10); expected-failure cases succeed only if the system stops correctly. Each case runs three times under three methods sharing the same data, tools, and $b^{(1)}$ results: a fixed Python report, a fixed pipeline with an LLM writer, and the constrained agent, giving 90 runs. Two group members will review anonymized reports with a common checklist. Table~\ref{tab:results} lists the planned result layout.
+
+\begin{table}[t]
+\centering
+\caption{Planned Result Table. All Cells Are To Be Measured (\tbm); No Experiment Has Been Run.}
+\label{tab:results}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Method & MAE & \shortstack{Inject.\\hit} & \shortstack{Task\\pass} & \shortstack{Trace.\\facts} & \shortstack{Unsup.\\causes} & Cost \\
+\midrule
+$b^{(0)}$ global median & \tbm & \tbm & -- & -- & -- & \tbm \\
+$b^{(1)}$ hour-of-week & \tbm & \tbm & -- & -- & -- & \tbm \\
+Fixed report + $b^{(1)}$ & shared & shared & \tbm & \tbm & \tbm & \tbm \\
+Pipeline + LLM + $b^{(1)}$ & shared & shared & \tbm & \tbm & \tbm & \tbm \\
+Constrained agent + $b^{(1)}$ & shared & shared & \tbm & \tbm & \tbm & \tbm \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Metrics}
+Task success is the fraction of runs meeting every required condition of the case, with mid-run failures counted in the denominator. Numeric-claim correctness requires matching value, unit, object, and period. Fact traceability is the fraction of factual statements with a valid supporting citation (N/A when there are no facts). We also count unsupported root-cause sentences in drafts and final reports, and cost as rule evaluations, tool and LLM calls, tokens, and seconds, including retries.
+
+%=====================================================================
+\section{Discussion and Limitations}\label{sec:discussion}
+%=====================================================================
+
+Several open questions shape interpretation. Without fault labels, events can only be assessed through injected cases and human review, which are engineering checks rather than expert ground truth. A baseline trained on history may already contain operational anomalies, and an anomaly found under one season may vanish under another. When schedules are absent, the agent must stop inferring ``after-hours waste''; deciding exactly where to stop is a design choice we make explicit through rule prerequisites. Merging and thresholding trade recall against false alarms and inspection burden. Even if the agent outperforms the pipeline, the gain may come from tool selection, rules, or merely phrasing, which is why the comparison shares tools and baselines. Finally, the step from ``deviation from baseline'' to ``confirmed root cause'' and ``verified savings'' requires on-site records and M\&V~\cite{doe2024mv}, which are outside this study. The single-building, short-window, availability-based design limits generalization; future work will add held-out sites, weather-conditioned models, and comparison with work orders.
+
+%=====================================================================
+\section{Conclusion}\label{sec:conclusion}
+%=====================================================================
+
+We presented the design of Energy Detective, a tool-constrained LLM agent that converts natural-language questions about building electricity into evidence-grounded investigation reports. By delegating numbers to deterministic tools, gating analysis on data quality, encoding domain knowledge as conditional rules, and verifying every reported value, the design aims to keep agent outputs within what whole-building data can support. A falsifiable protocol with three research questions, synthetic injection, and a three-way comparison will determine whether agent planning adds value beyond a fixed pipeline. Implementation and experiments are the next step.
+
+\section*{Acknowledgment}
+This draft was prepared for the course \emph{IoT Data Analysis and Applications}. AI assistants were used for literature organization, English drafting, and LaTeX formatting; all content was reviewed by the authors.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
