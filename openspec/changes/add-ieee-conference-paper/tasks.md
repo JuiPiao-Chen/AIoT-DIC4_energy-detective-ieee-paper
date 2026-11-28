@@ -21,11 +21,11 @@
 
 - [x] 3.1 `scripts/build.sh`：latexmk → `dist/paper.pdf`，打包 `dist/overleaf-upload.zip`；驗證：腳本退出碼 0
 - [x] 3.2 `.mcp.json` 註冊 overleaf-mcp，帳密走環境變數；`.gitignore` 排除 `.env`
-- [ ] 3.3 上傳 zip 到 Overleaf 並編譯成功，Overleaf 連結寫入 README（使用者執行）
+- [x] 3.3 上傳 zip 到 Overleaf 並編譯成功，Overleaf 連結寫入 README（使用者執行）
 - [ ] 3.4 以 overleaf-mcp 完成一次「本機修改 → 推送 → Overleaf 編譯」並截圖（使用者執行，需可開瀏覽器視窗的環境）
 
 ## 4. GitHub 交付（github-delivery）
 
 - [x] 4.1 README：作業對應、MCP／Overleaf 步驟、驗證指令
 - [x] 4.2 `openspec validate add-ieee-conference-paper --strict` 通過
-- [ ] 4.3 git commit，建立 GitHub repo 並 push（使用者確認 repo 名稱後執行）
+- [x] 4.3 git commit，建立 GitHub repo 並 push（使用者確認 repo 名稱後執行）

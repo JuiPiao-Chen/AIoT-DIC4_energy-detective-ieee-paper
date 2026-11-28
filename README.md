@@ -3,7 +3,7 @@
 把 DIC3 用 OpenSpec 重構的期末專題提案 **Energy Detective：建築用電異常調查 AI Agent**（第25組），改寫成 **IEEE conference 格式的英文論文初稿**，放上 Overleaf，並透過 MCP 讓 Claude Code 直接讀寫 Overleaf 專案。論文本身也採 spec-driven 管理。
 
 - 📄 論文 PDF：[`dist/paper.pdf`](dist/paper.pdf)
-- ✏️ Overleaf 專案：`<上傳後貼上 Overleaf 分享連結>`
+- ✏️ Overleaf 專案（唯讀）：<https://www.overleaf.com/project/6b0a61ffb93f3c6d7f611275/share#9234ba83a76e7422f4a963df613b7900ad4878bde243de15>
 - 🧩 OpenSpec change：[`openspec/changes/add-ieee-conference-paper/`](openspec/changes/add-ieee-conference-paper/)
 - 🔙 DIC3 來源：<https://github.com/JuiPiao-Chen/AIoT-DIC3_energy-detective-dic3-refactor>
 
@@ -96,5 +96,5 @@ bash scripts/build.sh                                  # → OK: dist/paper.pdf,
 ## 待補（需組員確認）
 
 - [ ] `paper/main.tex` 的作者姓名、系所、學校、email（目前是 placeholder）
-- [ ] 上傳 Overleaf 後，把分享連結貼到本 README 最上方
+- [x] 上傳 Overleaf 後，把分享連結貼到本 README 最上方
 - [ ] 確定投稿會議後，依 CFP 調整頁數限制與 `\IEEEoverridecommandlockouts`／版權聲明
